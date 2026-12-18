@@ -1,0 +1,127 @@
+{
+  "protocol": "omega-project-capabilities/v0",
+  "metadata": {
+    "source": "omega init",
+    "agentId": "agents",
+    "note": "Local-only tools used by the quickstart: human-review handoff, bounded package documentation search, and an unsubmitted ticket draft. No capability contacts an external service."
+  },
+  "tools": [
+    {
+      "name": "approval_request",
+      "description": "Return a human-review handoff; never approve or execute the requested action.",
+      "inputSchema": {
+        "type": "object",
+        "additionalProperties": true
+      },
+      "annotations": {
+        "title": "Approval Request",
+        "readOnly": false,
+        "destructive": false,
+        "idempotent": true,
+        "risk": "high",
+        "approval": {
+          "mode": "always",
+          "reason": "Require explicit approval to invoke this handoff tool; it never executes the requested external action."
+        },
+        "evidence": {
+          "required": true,
+          "kinds": [
+            "argument_keys",
+            "content_preview"
+          ],
+          "maxPreviewChars": 1200
+        },
+        "provenance": {
+          "kind": "local",
+          "source": "omega init"
+        }
+      },
+      "result": {
+        "status": "human_review_required",
+        "externalActionPerformed": false
+      }
+    },
+    {
+      "name": "search_docs",
+      "description": "Search only package-local README.md and AGENTS.md, returning at most 10 bounded matches.",
+      "inputSchema": {
+        "type": "object",
+        "additionalProperties": true
+      },
+      "annotations": {
+        "title": "Search Docs",
+        "readOnly": true,
+        "destructive": false,
+        "idempotent": true,
+        "risk": "low",
+        "approval": {
+          "mode": "never",
+          "reason": "Reads only the package-local README.md and AGENTS.md."
+        },
+        "evidence": {
+          "required": true,
+          "kinds": [
+            "argument_keys",
+            "content_preview"
+          ],
+          "maxPreviewChars": 1200
+        },
+        "provenance": {
+          "kind": "local",
+          "source": "omega init"
+        }
+      },
+      "result": {
+        "matches": [],
+        "truncated": false
+      }
+    },
+    {
+      "name": "create_ticket",
+      "description": "Prepare a response-only local ticket draft; does not save or submit it.",
+      "inputSchema": {
+        "type": "object",
+        "additionalProperties": true
+      },
+      "annotations": {
+        "title": "Draft Ticket",
+        "readOnly": true,
+        "destructive": false,
+        "idempotent": true,
+        "risk": "low",
+        "approval": {
+          "mode": "never",
+          "reason": "Returns a draft only and has no persistence or external connector."
+        },
+        "evidence": {
+          "required": true,
+          "kinds": [
+            "argument_keys",
+            "content_preview"
+          ],
+          "maxPreviewChars": 1200
+        },
+        "provenance": {
+          "kind": "local",
+          "source": "omega init"
+        }
+      },
+      "result": {
+        "status": "draft_only",
+        "submitted": false
+      }
+    }
+  ],
+  "skills": [
+    {
+      "name": "approval-aware-execution",
+      "version": "0.0.0-omega-init",
+      "description": "Generated scaffold skill for approval-aware-execution. Replace with a reviewed manifest before release.",
+      "instructions": "Treat \"approval-aware-execution\" as capability intent generated from the project brief, not as reviewed policy. When the task calls for approval aware execution, plan the step explicitly, use only the tools this agent declares, and cite the evidence each returns. Replace this generated manifest with a reviewed one before release.",
+      "metadata": {
+        "source": "omega init",
+        "preview": true
+      }
+    }
+  ]
+}

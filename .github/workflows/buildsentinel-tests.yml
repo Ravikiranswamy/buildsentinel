@@ -1,0 +1,24 @@
+name: BuildSentinel Tests
+on:
+  push:
+    branches: [main, "buildsentinel/**"]
+  pull_request:
+    branches: [main, "buildsentinel/**"]
+  workflow_dispatch:
+permissions: {}
+jobs:
+  test:
+    name: BuildSentinel Tests
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm ci --prefix agents
+      - run: npm test --prefix agents
+      - run: npm run typecheck --prefix agents

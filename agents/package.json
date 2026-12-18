@@ -1,0 +1,25 @@
+{
+  "name": "agents",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "start": "tsx src/main.ts --daemon",
+    "process": "tsx src/main.ts",
+    "detect": "tsx src/detect.ts",
+    "typecheck": "tsc --noEmit",
+    "test": "node --import tsx --test tests/state.test.ts",
+    "validate": "omega validate --spec omega.agent.json --json",
+    "workflow:validate": "omega workflow validate omega.workflow.json --json",
+    "framework": "omega framework check .omega/framework/agents/omega.framework.json --json",
+    "check:scaffold": "tsx scripts/check-scaffold.ts",
+    "prepack": "npm run check:scaffold"
+  },
+  "dependencies": {
+    "@future-agi/omega-core": "1.4.2"
+  },
+  "devDependencies": {
+    "@types/node": "^22.15.21",
+    "tsx": "^4.19.4",
+    "typescript": "^5.8.3"
+  }
+}

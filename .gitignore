@@ -1,0 +1,26 @@
+# BuildSentinel runtime evidence/state and isolated repair worktrees
+runs/
+agents/.omega/buildsentinel-state.json
+agents/.omega/buildsentinel-state.json.lock
+.buildsentinel-worktrees/
+
+# Dependencies
+node_modules/
+**/node_modules/
+
+# Environment variables and secrets
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+*.p12
+*.pfx
+
+# Runtime state and locks
+runs/
+agents/.omega/
+.buildsentinel-worktrees/
+
+# Local tool configuration
+.tirion/

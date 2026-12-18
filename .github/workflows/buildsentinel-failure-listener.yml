@@ -1,0 +1,25 @@
+name: BuildSentinel Failure Detection
+on:
+  workflow_run:
+    workflows: [BuildSentinel Tests]
+    types: [completed]
+permissions: {}
+jobs:
+  detect:
+    if: github.event.workflow_run.conclusion == 'failure'
+    runs-on: ubuntu-latest
+    permissions:
+      actions: read
+      contents: read
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm ci --prefix agents
+      - name: Record failed-run evidence (read-only)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: npm run detect --prefix agents

@@ -1,0 +1,55 @@
+name: SonarQube Cloud
+on:
+  push:
+    branches: [main, "buildsentinel/**"]
+  pull_request:
+    branches: [main, "buildsentinel/**"]
+  workflow_dispatch:
+permissions: {}
+jobs:
+  tests:
+    name: Sonar Build Tests
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm ci --prefix agents
+      - run: npm test --prefix agents
+      - run: npm run typecheck --prefix agents
+
+  sonar:
+    name: SonarQube Cloud
+    needs: tests
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: SonarSource/sonarqube-auth-action@v1
+        id: sonar-auth
+        with:
+          sonar-region: eu
+          project-key: ${{ vars.SONAR_PROJECT_KEY }}
+          export-env: false
+      - uses: SonarSource/sonarqube-scan-action@v6
+        env:
+          SONAR_TOKEN: ${{ steps.sonar-auth.outputs.sonar-token }}
+        with:
+          args: >-
+            -Dsonar.organization=${{ steps.sonar-auth.outputs.organization }}
+            -Dsonar.projectKey=${{ steps.sonar-auth.outputs.project-key }}
+            -Dsonar.sources=agents/src,agents/roles
+            -Dsonar.tests=agents/tests
+            -Dsonar.test.inclusions=agents/tests/**/*.test.ts
+            -Dsonar.exclusions=agents/node_modules/**,agents/.omega/**,runs/**,.buildsentinel-worktrees/**
+            -Dsonar.qualitygate.wait=true
