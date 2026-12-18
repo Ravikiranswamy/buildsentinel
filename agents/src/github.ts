@@ -177,13 +177,23 @@ export async function waitForChecks(repository: string, sha: string, timeoutMs: 
   throw new Error("Timed out waiting for both required GitHub checks; verification is not successful");
 }
 
+const GIT_EXECUTABLE = process.platform === "win32"
+  ? "C:\\Program Files\\Git\\cmd\\git.exe"
+  : "/usr/bin/git";
+const GIT_PATH = process.platform === "win32"
+  ? "C:\\Program Files\\Git\\cmd"
+  : "/usr/bin:/bin";
+
 function nonPrivilegedEnvironment(): NodeJS.ProcessEnv {
-  const allowed = ["PATH", "Path", "SYSTEMROOT", "SystemRoot", "USERPROFILE", "HOME", "APPDATA", "LOCALAPPDATA", "TEMP", "TMP", "ComSpec"];
-  return Object.fromEntries(allowed.flatMap((key) => process.env[key] ? [[key, process.env[key]!]] : []));
+  const allowed = ["SYSTEMROOT", "SystemRoot", "USERPROFILE", "HOME", "APPDATA", "LOCALAPPDATA", "TEMP", "TMP", "ComSpec"];
+  return {
+    PATH: GIT_PATH,
+    ...Object.fromEntries(allowed.flatMap((key) => process.env[key] ? [[key, process.env[key]!]] : []))
+  };
 }
 
 export async function git(args: string[], cwd: string, env: NodeJS.ProcessEnv = nonPrivilegedEnvironment()): Promise<string> {
-  const child = spawn("git", args, { cwd, env, windowsHide: true, stdio: ["ignore", "pipe", "pipe"] });
+  const child = spawn(GIT_EXECUTABLE, args, { cwd, env, windowsHide: true, stdio: ["ignore", "pipe", "pipe"] });
   let stdout = "";
   let stderr = "";
   child.stdout.setEncoding("utf8").on("data", (chunk: string) => { stdout += chunk; });
