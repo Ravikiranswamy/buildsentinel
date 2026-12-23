@@ -35,6 +35,16 @@ jobs:
         with:
           fetch-depth: 0
           persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm ci --prefix agents
+      - name: Generate test coverage report
+        working-directory: agents
+        run: |
+          mkdir -p coverage
+          node --import tsx --test --experimental-test-coverage --test-reporter=lcov --test-reporter-destination=coverage/lcov.info tests/state.test.ts
+          sed -i 's|^SF:|SF:agents/|' coverage/lcov.info
       - uses: SonarSource/sonarqube-auth-action@v1
         id: sonar-auth
         with:
@@ -51,5 +61,6 @@ jobs:
             -Dsonar.sources=agents/src,agents/roles
             -Dsonar.tests=agents/tests
             -Dsonar.test.inclusions=agents/tests/**/*.test.ts
+            -Dsonar.javascript.lcov.reportPaths=agents/coverage/lcov.info
             -Dsonar.exclusions=agents/node_modules/**,agents/.omega/**,runs/**,.buildsentinel-worktrees/**
             -Dsonar.qualitygate.wait=true
