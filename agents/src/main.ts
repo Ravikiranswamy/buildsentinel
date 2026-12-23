@@ -3,6 +3,7 @@ import { join } from "node:path";
 import { github, isEligibleFailure, type FailureEvent } from "./github.js";
 import { processFailure, projectRoot } from "./processor.js";
 import { RunLog } from "./log.js";
+import { writeMorningReport as writeMorningReportFile } from "./report.js";
 import { isTerminal, StateStore } from "./state.js";
 import { remainingSupervisorMs, resumeSupervisorWindow } from "./supervisor-window.js";
 
@@ -37,13 +38,7 @@ async function daemon(hours: number): Promise<void> {
 
 async function writeMorningReport(): Promise<void> {
   const records = Object.values((await state.read()).items);
-  const lines = ["# BuildSentinel AI morning report", "", `Generated: ${new Date().toISOString()}`, "", "This report reflects persisted execution records; it does not infer success from missing evidence.", ""];
-  if (!records.length) lines.push("No failed test runs were processed.");
-  for (const item of records) lines.push(`## ${item.repository} run ${item.runId}`, `- Workflow: ${item.workflowName}`, `- Commit: ${item.headSha}`, `- Status: ${item.status}`, `- Tests: ${item.testPassed === true ? "passed" : item.testPassed === false ? "failed" : "not verified"}`, `- GitHub test + Sonar checks: ${item.checksPassed === true ? "passed" : item.checksPassed === false ? "failed" : "not verified"}`, `- SonarQube: ${item.sonarPassed === true ? "quality gate passed" : item.sonarPassed === false ? "failed" : "not verified"}`, `- Pull request: ${item.pullRequestUrl ?? "not created"}`, `- Blocker: ${item.blockedReason ?? "none recorded"}`, "");
-  const path = join(projectRoot, "runs", `morning-report-${new Date().toISOString().replace(/[:.]/g, "-")}.md`);
-  const { mkdir, writeFile } = await import("node:fs/promises");
-  await mkdir(join(projectRoot, "runs"), { recursive: true });
-  await writeFile(path, `${lines.join("\n")}\n`, "utf8");
+  await writeMorningReportFile(projectRoot, records);
 }
 
 const args = process.argv.slice(2);

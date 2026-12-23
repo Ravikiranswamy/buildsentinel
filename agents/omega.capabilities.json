@@ -115,12 +115,12 @@
   "skills": [
     {
       "name": "approval-aware-execution",
-      "version": "0.0.0-omega-init",
-      "description": "Generated scaffold skill for approval-aware-execution. Replace with a reviewed manifest before release.",
-      "instructions": "Treat \"approval-aware-execution\" as capability intent generated from the project brief, not as reviewed policy. When the task calls for approval aware execution, plan the step explicitly, use only the tools this agent declares, and cite the evidence each returns. Replace this generated manifest with a reviewed one before release.",
+      "version": "1.0.0",
+      "description": "Plan actions explicitly and obtain approval before consequential external effects.",
+      "instructions": "Treat \"approval-aware-execution\" as reviewed BuildSentinel policy. For each action, identify the required evidence, use only declared tools, respect approval modes, and stop when approval or required evidence is missing. Never approve external actions or claim unverified success.",
       "metadata": {
-        "source": "omega init",
-        "preview": true
+        "source": "BuildSentinel reviewed policy",
+        "preview": false
       }
     }
   ]

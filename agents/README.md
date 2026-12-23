@@ -23,16 +23,19 @@ omega workflow validate omega.workflow.json --json
 ```
 
 `omega run` executes the spec against the declarations in `omega.capabilities.json`; `npm start`
-runs the same agent through the SDK with the real implementations in `tools.ts`. Replace a stub in
-`tools.ts` and delete its entry from `omega.capabilities.json` to move a capability from declared
-to implemented.
+runs the same agent through the SDK with the implementations in `tools.ts`.
+
+Model selection for the live BuildSentinel roles uses `BUILDSENTINEL_MODEL`; Omega Core 1.4.2
+supports the native `ollama:<model>` route at `http://localhost:11434` by default. For example,
+set `BUILDSENTINEL_MODEL=ollama:qwen3:8b` to use the local Qwen3 model. Omega's Ollama provider
+separates thinking from answer content; role output also removes embedded `<think>` blocks.
 
 Model id: `echo`.
 
 ## What Was Created
 
 - `omega.agent.json`: portable agent spec for `agents`.
-- `omega.capabilities.json`: declares the tools and skills the spec references, so `omega run` can execute this project. The tools are stubs; they return a receipt marked `stubbed` and never do real work.
+- `omega.capabilities.json`: declares the local tools and reviewed approval-aware-execution policy used by this project.
 - `omega.workflow.json`: executable workflow graph.
 - `omega.blueprint.json`: visual Builder graph.
 - `omega.eval.json`: first deterministic eval suite.
@@ -41,9 +44,9 @@ Model id: `echo`.
 - `.omega/first-run-evidence.json`: local evidence packet for credential availability and trace/eval/simulation/release receipt refs.
 - `.omega/framework/agents/omega.framework.json`: portable framework bundle with release command plan.
 - `quickstart.ts`: runnable local app entrypoint.
-- `tools.ts`: generated tool stubs with evidence and approval annotations.
-- `skills.ts`: generated skill manifests for every skill the spec declares.
-- `scripts/check-scaffold.ts`: release guard that fails while generated tool stubs remain.
+- `tools.ts`: bounded local-only tool implementations with evidence and approval annotations.
+- `skills.ts`: reviewed policy manifest for the skill declared by the spec.
+- `scripts/check-scaffold.ts`: release guard for generated tool and skill placeholders.
 
 The scaffold is generated from the brief, so tools, skills, memory policy, approval flow, sandbox posture, tool contracts, and first proof cases are already shaped around the intended job.
 
@@ -70,7 +73,7 @@ omega first-run evidence --workflow-run trace_id --eval-result eval_id --simulat
 Score: 71%
 
 - Model Credential: ready. Set the model secret before switching from the echo model to a hosted one.
-- Sandbox Posture: blocked. Fix: start Docker (docker version did not answer) and re-run omega init (without --sandbox local), which then writes a docker sandbox, or opt in to full network by setting "network": "full" in omega.agent.json.
+- Sandbox Posture: blocked. Keep agent shell execution disabled until Docker or another approved isolation provider with enforced network controls is configured and validated. Do not use sandbox `none` or `network: full` as a workaround.
 - Trace Path: ready. Run the workflow with streaming enabled and keep the emitted run id for review.
 - Proof Gates: ready. Run eval, simulation, and workflow checks before release promotion.
 - Release Packet: needs_review. Create a development release only after first-run evidence is captured and .omega/framework/agents/omega.framework.json passes.
@@ -79,17 +82,17 @@ Score: 71%
 
 `omega dev` and `omega run` work now. Only the agent's shell commands can't run on this host.
 
-One cause and one fix for each sandbox, safest first for this host. A fix that re-runs `omega init` needs `--force`, which rewrites the generated files, so commit or copy your edits first. Run it in this folder.
+The generated local sandbox cannot enforce network confinement on this Windows host. Keep agent shell execution disabled until an isolation provider with enforced sandbox and network controls is configured and validated. Do not switch to `none` or `network: full` to bypass this restriction. Any future `omega init --force` would rewrite generated files and must be reviewed before use.
 
-- **none**: the agent gets no shell commands at all. Fix: re-run `omega init --sandbox none --force`.
-- **remote** (E2B or Daytona): runs the agent's shell commands in a remote sandbox from that provider, with full network; the agent's commands and the files they touch go to that provider. It needs an API key. Fix: in the shell you run `omega` from, read the key with the input hidden (paste it at the prompt and press Enter), then check it is set without showing it. In bash, type `read -rsp 'E2B_API_KEY: ' E2B_API_KEY && export E2B_API_KEY`, then `[ -n "$E2B_API_KEY" ] && echo 'E2B_API_KEY is set' || echo 'E2B_API_KEY is not set'`. In zsh, type `read -rs E2B_API_KEY'?E2B_API_KEY: ' && export E2B_API_KEY`, then `[ -n "$E2B_API_KEY" ] && echo 'E2B_API_KEY is set' || echo 'E2B_API_KEY is not set'`. In fish, type `read -s -x -P 'E2B_API_KEY: ' E2B_API_KEY`, then `test -n "$E2B_API_KEY"; and echo 'E2B_API_KEY is set'; or echo 'E2B_API_KEY is not set'`. In PowerShell 7.1 or later, type `$env:E2B_API_KEY = Read-Host -MaskInput -Prompt 'E2B_API_KEY'`, then `if ($env:E2B_API_KEY) { 'E2B_API_KEY is set' } else { 'E2B_API_KEY is not set' }`. In other shells, set and export the variable using your shell's hidden-input prompt. Keep the key off the command line. Then re-run `omega init --sandbox remote --sandbox-provider e2b --force`.
+- **none**: the agent gets no shell commands at all. Do not use this as a workaround; it removes shell-command sandboxing.
+- **remote** (E2B or Daytona): this path was not verified for BuildSentinel, and the generated configuration allows full network access. Do not enable it until provider data handling and network egress restrictions are reviewed; keep credentials out of repository files.
 - **docker**: Docker did not answer `docker version`. Fix: make `docker version` work, then re-run `omega init --force`.
-- **local, full network**: no isolation on this host: the agent's shell commands run as you, can read and change your files and reach any host. The sandbox asks no approval before a command runs; it checks only the `commandAllowlist` in `omega.agent.json`, and an interpreter on that list, such as `node`, can run any code you can. Fix: set `"network": "full"` in `omega.agent.json`. No re-run.
-- **local** (what `omega init` wrote): no network confinement mechanism on Windows. Fix: none on this host; pick another sandbox above.
+- **local, full network**: no isolation on this host: the agent's shell commands run as you, can read and change your files and reach any host. The sandbox asks no approval before a command runs; it checks only the `commandAllowlist` in `omega.agent.json`, and an interpreter on that list, such as `node`, can run any code you can. Do not use this workaround; it removes network confinement.
+- **local** (what `omega init` wrote): no network confinement mechanism on Windows. Shell commands remain refused on this host; do not bypass the restriction by disabling isolation.
 
 <details><summary>The full line omega init wrote</summary>
 
-Sandbox: local, network none cannot be enforced on this host (no network confinement mechanism on Windows), so its shell commands will be refused. Fix: start Docker (docker version did not answer) and re-run omega init (without --sandbox local), which then writes a docker sandbox, or opt in to full network by setting "network": "full" in omega.agent.json
+Sandbox: local, network none cannot be enforced on this host (no network confinement mechanism on Windows), so its shell commands will be refused. Fix: start Docker (docker version did not answer) and re-run omega init (without --sandbox local), which then writes a docker sandbox, or keep shell commands disabled until an enforced sandbox is available
 
 </details>
 

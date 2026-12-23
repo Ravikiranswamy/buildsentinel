@@ -3,7 +3,7 @@ import { StateStore } from "./state.js";
 
 /** Executes a role as a real Omega graph step; every Omega checkpoint is synchronously written to StateStore. */
 export async function executeRoleWorkflow(input: {
-  role: "diagnosis" | "verification";
+  role: "diagnosis" | "repair" | "verification";
   prompt: string;
   agent: AgentSpec;
   runtime: OmegaRuntime;
@@ -43,14 +43,33 @@ export async function executeRoleWorkflow(input: {
     }
   });
   const saved = (await input.store.get(input.key))?.checkpoints?.[input.role] as import("@future-agi/omega-core").AgentWorkflowCheckpoint | undefined;
-  const result = saved && saved.phase !== "finished"
+  if (saved?.phase === "finished") {
+    const completedOutput = (saved.state as { nodes?: Record<string, unknown> }).nodes?.agent;
+    if (completedOutput === undefined) throw new Error("Finished Omega checkpoint has no saved agent output");
+    const recovered = flatten(completedOutput);
+    await input.store.update(input.key, (current) => {
+      if (!current) throw new Error("Workflow state disappeared before recovered result was saved");
+      return { ...current, agentResults: { ...current.agentResults, [input.role]: recovered } };
+    });
+    return recovered;
+  }
+  const result = saved
     ? await runner.resume(graph, { input: input.prompt }, { checkpoint: saved })
     : await runner.run(graph, { input: input.prompt });
   if (result.status !== "succeeded") throw new Error(`${input.agent.name} workflow ended with ${result.status}`);
   return flatten(result.output);
 }
 
+/** Keep Qwen3's private reasoning out of role results if a backend embeds it in answer text. */
+export function cleanRoleAnswer(text: string): string {
+  return text
+    .replace(/<think(?:\s[^>]*)?>[\s\S]*?<\/think\s*>/gi, "")
+    .replace(/<think(?:\s[^>]*)?>[\s\S]*$/i, "")
+    .trim();
+}
+
 function flatten(output: unknown): string {
-  const text = typeof output === "string" ? output : Array.isArray(output) ? output.map((part) => part && typeof part === "object" && "text" in part ? String((part as { text: unknown }).text) : "").join("\\n") : JSON.stringify(output);
-  return text.replace(/gh[pousr]_[A-Za-z0-9_]{20,}/g, "[REDACTED_GITHUB_TOKEN]").replace(/((?:token|secret|api[_-]?key)[=: ]+)[^\\s,;]+/gi, "$1[REDACTED]");
+  const content = output && typeof output === "object" && !Array.isArray(output) && "content" in output && typeof output.content === "string" ? output.content : undefined;
+  const text = content ?? (typeof output === "string" ? output : Array.isArray(output) ? output.map((part) => part && typeof part === "object" && "text" in part ? String((part as { text: unknown }).text) : "").join("\n") : JSON.stringify(output));
+  return cleanRoleAnswer(text).replace(/gh[pousr]_[A-Za-z0-9_]{20,}/g, "[REDACTED_GITHUB_TOKEN]").replace(/((?:token|secret|api[_-]?key)[=: ]+)[^\s,;]+/gi, "$1[REDACTED]");
 }

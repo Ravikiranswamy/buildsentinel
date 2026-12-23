@@ -7,16 +7,17 @@ import { after, test } from "node:test";
 import { canCreatePullRequest, StateStore, workKey } from "../src/state.js";
 import { isEligibleFailure, publishVerificationCheck, sanitize, waitForChecks } from "../src/github.js";
 import { parseJsonResult } from "../src/omega.js";
-import { executeRoleWorkflow } from "../src/durable-workflow.js";
+import { writeMorningReport } from "../src/report.js";
+import { cleanRoleAnswer, executeRoleWorkflow } from "../src/durable-workflow.js";
 import { remainingSupervisorMs, resumeSupervisorWindow, supervisorWindowExpired } from "../src/supervisor-window.js";
 import { EchoModelProvider, OmegaRuntime, ProviderRegistry, type AgentSpec } from "@future-agi/omega-core";
-import { approvalHandoff, searchLocalDocs, ticketDraft, scaffoldTools } from "../tools.js";
+import { approvalHandoff, searchLocalDocs, ticketDraft, agentTools } from "../tools.js";
 
 const directory = await mkdtemp(join(tmpdir(), "buildsentinel-tests-"));
 after(async () => { await rm(directory, { recursive: true, force: true }); });
 
 test("quickstart tools are bounded local-only behaviors with the runtime approval gate preserved", async () => {
-  const approvalTool = scaffoldTools[0];
+  const approvalTool = agentTools[0];
   assert.ok(approvalTool);
   assert.equal(approvalTool.annotations?.approval?.mode, "always");
   const handoff = approvalHandoff("send a message");
@@ -121,8 +122,8 @@ test("PR gate refuses a missing or failed verification and accepts only complete
 
 test("required GitHub checks cannot pass when Sonar is missing or failed", async () => {
   const originalFetch = globalThis.fetch;
-  const originalToken = process.env.GITHUB_TOKEN;
-  process.env.GITHUB_TOKEN = "unit-test-token";
+  const originalToken = process.env.GH_TOKEN;
+  process.env.GH_TOKEN = "unit-test-token";
   try {
     globalThis.fetch = async () => new Response(JSON.stringify({ check_runs: [{ name: "BuildSentinel Tests", status: "completed", conclusion: "success" }] }), { status: 200 });
     await assert.rejects(waitForChecks("org/repo", "abcdef0123456", 0), /Timed out waiting/);
@@ -132,29 +133,26 @@ test("required GitHub checks cannot pass when Sonar is missing or failed", async
     await waitForChecks("org/repo", "abcdef0123456", 1000);
   } finally {
     globalThis.fetch = originalFetch;
-    if (originalToken === undefined) delete process.env.GITHUB_TOKEN;
-    else process.env.GITHUB_TOKEN = originalToken;
+    if (originalToken === undefined) delete process.env.GH_TOKEN;
+    else process.env.GH_TOKEN = originalToken;
   }
 });
 
-test("publishing a review check requires dedicated GitHub App credentials", async () => {
+test("publishing a review check requires GH_TOKEN", async () => {
   const originalFetch = globalThis.fetch;
-  const keys = ["GITHUB_TOKEN", "BUILDSENTINEL_APP_ID", "BUILDSENTINEL_INSTALLATION_ID", "BUILDSENTINEL_APP_PRIVATE_KEY"] as const;
-  const originals = new Map(keys.map((key) => [key, process.env[key]]));
-  process.env.GITHUB_TOKEN = "unit-test-read-token";
-  delete process.env.BUILDSENTINEL_APP_ID;
-  delete process.env.BUILDSENTINEL_INSTALLATION_ID;
-  delete process.env.BUILDSENTINEL_APP_PRIVATE_KEY;
+  const originalGhToken = process.env.GH_TOKEN;
+  const originalLegacyToken = process.env.GITHUB_TOKEN;
+  delete process.env.GH_TOKEN;
+  process.env.GITHUB_TOKEN = "legacy-token-must-not-be-used";
   globalThis.fetch = async () => new Response(JSON.stringify({ check_runs: [] }), { status: 200 });
   try {
-    await assert.rejects(publishVerificationCheck("org/repo", "abcdef0123456", 99, "approved"), /BUILDSENTINEL_APP_ID/);
+    await assert.rejects(publishVerificationCheck("org/repo", "abcdef0123456", 99, "approved"), /GH_TOKEN is required/);
   } finally {
     globalThis.fetch = originalFetch;
-    for (const key of keys) {
-      const value = originals.get(key);
-      if (value === undefined) delete process.env[key];
-      else process.env[key] = value;
-    }
+    if (originalGhToken === undefined) delete process.env.GH_TOKEN;
+    else process.env.GH_TOKEN = originalGhToken;
+    if (originalLegacyToken === undefined) delete process.env.GITHUB_TOKEN;
+    else process.env.GITHUB_TOKEN = originalLegacyToken;
   }
 });
 
@@ -175,9 +173,46 @@ test("Omega 1.4.2 workflow checkpoints and stores its completed role output", as
   const agent: AgentSpec = { id: "checkpoint-test", name: "Checkpoint test", instructions: "Answer with the supplied input.", model: "echo", tools: [] };
   const runtime = new OmegaRuntime({ providers: new ProviderRegistry().register(new EchoModelProvider()) });
   const answer = await executeRoleWorkflow({ role: "diagnosis", prompt: "workflow evidence", agent, runtime, store, key });
-  assert.match(answer, /Echo: workflow evidence/);
+  assert.equal(answer, "Echo: workflow evidence");
   assert.equal((await store.get(key))?.checkpoints?.diagnosis && ((await store.get(key))?.checkpoints?.diagnosis as { phase: string }).phase, "finished");
   assert.equal((await store.get(key))?.agentResults?.diagnosis, answer);
+});
+
+test("finished Omega checkpoint recovers role output without rerunning its model step", async () => {
+  const key = "org/repo#89@abcdef0123456";
+  const store = new StateStore(join(directory, "finished-checkpoint.json"));
+  await store.update(key, () => ({
+    key, repository: "org/repo", runId: 89, headSha: "abcdef0123456", workflowName: "CI Tests", status: "diagnosing", updatedAt: "",
+    checkpoints: { diagnosis: { phase: "finished", state: { nodes: { agent: { content: "recovered diagnosis" } } } } }
+  }));
+  const agent: AgentSpec = { id: "checkpoint-recovery-test", name: "Checkpoint recovery test", instructions: "Must not run", model: "unconfigured", tools: [] };
+  const runtime = new OmegaRuntime({ providers: new ProviderRegistry() });
+  const recovered = await executeRoleWorkflow({ role: "diagnosis", prompt: "must not rerun", agent, runtime, store, key });
+  assert.equal(recovered, "recovered diagnosis");
+  assert.equal((await new StateStore(store.file).get(key))?.agentResults?.diagnosis, recovered);
+});
+
+test("Qwen thinking markup is removed from role answers without losing the final answer", () => {
+  assert.equal(cleanRoleAnswer("<think>private reasoning</think>\nanswer"), "answer");
+  assert.equal(cleanRoleAnswer("Answer only"), "Answer only");
+  assert.equal(cleanRoleAnswer("<think>unfinished private reasoning"), "");
+});
+
+test("morning report writes timestamped persisted evidence without inferring success", async () => {
+  const root = join(directory, "morning-report");
+  const generatedAt = "2026-04-14T09:30:00.000Z";
+  const item = {
+    key: "org/repo#90@abcdef0123456", repository: "org/repo", runId: 90, headSha: "abcdef0123456", workflowName: "CI Tests",
+    status: "blocked" as const, updatedAt: generatedAt, blockedReason: "worker unavailable"
+  };
+  const path = await writeMorningReport(root, [item], generatedAt);
+  const report = await readFile(path, "utf8");
+  assert.match(path, /morning-report-2026-04-14T09-30-00-000Z\.md$/);
+  assert.match(report, /Generated: 2026-04-14T09:30:00\.000Z/);
+  assert.match(report, /Status: blocked/);
+  assert.match(report, /Tests: not verified/);
+  assert.match(report, /SonarQube: not verified/);
+  assert.match(report, /Blocker: worker unavailable/);
 });
 
 test("GitHub log redaction and Omega JSON parsing reject absent evidence", () => {

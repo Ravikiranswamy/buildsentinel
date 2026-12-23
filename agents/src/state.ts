@@ -25,6 +25,7 @@ export interface WorkItem {
   leaseExpiresAt?: string;
   repairBranch?: string;
   blockedReason?: string;
+  repairPatchHashes?: string[];
 }
 export interface StateFile { version: 1; items: Record<string, WorkItem>; }
 

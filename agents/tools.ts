@@ -11,7 +11,7 @@ const scaffoldToolInput = jsonObjectSchema({}, {
   description: "Arguments for local-only BuildSentinel capabilities."
 });
 
-export const scaffoldTools = [
+export const agentTools = [
   tool({
     name: "approval_request",
     description: "Return a human-review handoff; never approve or execute the requested action.",

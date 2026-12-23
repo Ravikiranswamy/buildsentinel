@@ -1,4 +1,3 @@
-import { createSign } from "node:crypto";
 import { spawn } from "node:child_process";
 
 export interface FailureEvent {
@@ -13,17 +12,13 @@ export interface FailureEvent {
 }
 interface GitHubJob { id: number; name: string; conclusion: string | null; }
 interface JobsResponse { jobs: GitHubJob[]; }
-interface InstallationTokenResponse { token: string; expires_at: string; }
-
-const installationTokens = new Map<string, { token: string; expiresAt: number }>();
-
 export function isEligibleFailure(run: FailureEvent["workflow_run"]): boolean {
   return run.conclusion === "failure" && /test/i.test(run.name) && !/^buildsentinel\/repair-/i.test(run.head_branch);
 }
 
 function token(): string {
-  const value = process.env.GITHUB_TOKEN ?? process.env.GH_TOKEN;
-  if (!value) throw new Error("GITHUB_TOKEN or GH_TOKEN is required for read-only GitHub API access");
+  const value = process.env.GH_TOKEN;
+  if (!value) throw new Error("GH_TOKEN is required for GitHub API access");
   return value;
 }
 
@@ -49,51 +44,6 @@ export async function github<T>(repository: string, path: string, init: RequestI
   });
   if (!response.ok) throw new Error(`GitHub API ${path} returned HTTP ${response.status}`);
   return await response.json() as T;
-}
-
-function base64Url(value: string | Buffer): string {
-  return Buffer.from(value).toString("base64url");
-}
-
-async function appInstallationToken(repository: string): Promise<string> {
-  const cached = installationTokens.get(repository);
-  if (cached && cached.expiresAt > Date.now() + 5 * 60_000) return cached.token;
-  const [owner, name] = validateRepository(repository);
-  const appId = process.env.BUILDSENTINEL_APP_ID;
-  const installationId = process.env.BUILDSENTINEL_INSTALLATION_ID;
-  const privateKey = process.env.BUILDSENTINEL_APP_PRIVATE_KEY?.replace(/\\n/g, "\n");
-  if (!appId || !installationId || !privateKey) {
-    throw new Error("GitHub App credentials are required: set BUILDSENTINEL_APP_ID, BUILDSENTINEL_INSTALLATION_ID, and BUILDSENTINEL_APP_PRIVATE_KEY");
-  }
-  if (!/^\d+$/.test(installationId)) throw new Error("BUILDSENTINEL_INSTALLATION_ID must be numeric");
-
-  const now = Math.floor(Date.now() / 1000);
-  const unsigned = `${base64Url(JSON.stringify({ alg: "RS256", typ: "JWT" }))}.${base64Url(JSON.stringify({ iss: appId, iat: now - 60, exp: now + 540 }))}`;
-  let jwt: string;
-  try {
-    const signer = createSign("RSA-SHA256");
-    signer.update(unsigned);
-    signer.end();
-    jwt = `${unsigned}.${signer.sign(privateKey).toString("base64url")}`;
-  } catch {
-    throw new Error("Unable to sign GitHub App authentication; verify the App private-key configuration");
-  }
-  const response = await fetch(`https://api.github.com/app/installations/${installationId}/access_tokens`, {
-    method: "POST",
-    headers: {
-      Accept: "application/vnd.github+json",
-      Authorization: `Bearer ${jwt}`,
-      "X-GitHub-Api-Version": "2022-11-28",
-      "Content-Type": "application/json"
-    },
-    body: JSON.stringify({ repositories: [name], permissions: { contents: "write", checks: "write" } })
-  });
-  if (!response.ok) throw new Error(`GitHub App installation-token request returned HTTP ${response.status}`);
-  const result = await response.json() as InstallationTokenResponse;
-  const expiresAt = Date.parse(result.expires_at);
-  if (!result.token || !Number.isFinite(expiresAt)) throw new Error("GitHub returned an invalid installation token response");
-  installationTokens.set(repository, { token: result.token, expiresAt });
-  return result.token;
 }
 
 export async function failedRunLogs(repository: string, runId: number): Promise<string> {
@@ -141,7 +91,7 @@ export async function publishVerificationCheck(repository: string, sha: string, 
     throw new Error("An existing independent-review check did not pass");
   }
 
-  const writeToken = await appInstallationToken(repository);
+  const writeToken = token();
   const response = await fetch(`https://api.github.com/repos/${repository}/check-runs`, {
     method: "POST",
     headers: {
@@ -206,8 +156,8 @@ export async function git(args: string[], cwd: string, env: NodeJS.ProcessEnv = 
   return stdout.trim();
 }
 
-export async function githubTokenEnvironment(repository: string): Promise<NodeJS.ProcessEnv> {
-  const value = await appInstallationToken(repository);
+export function githubTokenEnvironment(): NodeJS.ProcessEnv {
+  const value = token();
   return {
     ...nonPrivilegedEnvironment(),
     GIT_CONFIG_COUNT: "2",

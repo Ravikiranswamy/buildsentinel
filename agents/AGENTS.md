@@ -28,7 +28,7 @@ Guardrails:
 Score: 71%
 
 - Model Credential: ready - Set the model secret before switching from the echo model to a hosted one.
-- Sandbox Posture: blocked - Fix: start Docker (docker version did not answer) and re-run omega init (without --sandbox local), which then writes a docker sandbox, or opt in to full network by setting "network": "full" in omega.agent.json.
+- Sandbox Posture: blocked - Keep shell execution disabled until Docker or another approved isolation provider with enforced network controls is configured and validated. Do not use sandbox `none` or `network: full` as a workaround.
 - Trace Path: ready - Run the workflow with streaming enabled and keep the emitted run id for review.
 - Proof Gates: ready - Run eval, simulation, and workflow checks before release promotion.
 - Release Packet: needs_review - Create a development release only after first-run evidence is captured and .omega/framework/agents/omega.framework.json passes.
