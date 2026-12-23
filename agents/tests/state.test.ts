@@ -7,6 +7,7 @@ import { after, test } from "node:test";
 import { canCreatePullRequest, StateStore, workKey } from "../src/state.js";
 import { isEligibleFailure, publishVerificationCheck, sanitize, waitForChecks } from "../src/github.js";
 import { parseJsonResult } from "../src/omega.js";
+import { createRepairTools, readWorkspaceFile } from "../src/repair-tools.js";
 import { writeMorningReport } from "../src/report.js";
 import { cleanRoleAnswer, executeRoleWorkflow } from "../src/durable-workflow.js";
 import { remainingSupervisorMs, resumeSupervisorWindow, supervisorWindowExpired } from "../src/supervisor-window.js";
@@ -219,4 +220,24 @@ test("GitHub log redaction and Omega JSON parsing reject absent evidence", () =>
   assert.equal(sanitize("token=abc123 ghp_123456789012345678901234"), "token=[REDACTED] [REDACTED_GITHUB_TOKEN]");
   assert.deepEqual(parseJsonResult<{ approved: boolean }>('answer: {"approved":true}'), { approved: true });
   assert.throws(() => parseJsonResult("not JSON"));
+});
+
+test("repair tools read bounded text files inside worktree and reject unsafe paths", async () => {
+  const worktree = await mkdtemp(join(directory, "repair-"));
+  const store = new StateStore(join(worktree, "state.json"));
+  await writeFile(join(worktree, "hello.txt"), "hello world", "utf8");
+  await writeFile(join(worktree, "bin.dat"), Buffer.from([1, 0, 2]));
+  await writeFile(join(worktree, ".env"), "SECRET=1", "utf8");
+
+  const tools = createRepairTools(worktree, store, workKey("owner/repo", 1, "abc1234"));
+  assert.equal(tools.length, 2);
+  assert.equal(tools[0].name, "read_workspace_file");
+  assert.equal(tools[1].name, "apply_repair_patch");
+
+  const text = await readWorkspaceFile(worktree, "hello.txt");
+  assert.equal(text, "hello world");
+
+  await assert.rejects(() => readWorkspaceFile(worktree, "../escape.txt"));
+  await assert.rejects(() => readWorkspaceFile(worktree, ".env"));
+  await assert.rejects(() => readWorkspaceFile(worktree, "bin.dat"));
 });
