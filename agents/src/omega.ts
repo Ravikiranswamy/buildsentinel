@@ -15,7 +15,7 @@ function runtime(workspace?: string, store?: StateStore, key?: string): OmegaRun
   if (model === "echo") throw new Error("BuildSentinel refuses the echo model for diagnosis, repair, or verification");
   const providers = new ProviderRegistry().register(createProviderFromModel(model));
   const tools = new ToolRegistry({ validateInput: true });
-  if (workspace && store && key) tools.register(...createRepairTools(workspace, store, key));
+  if (workspace && store && key) for (const item of createRepairTools(workspace, store, key)) tools.register(item);
   return new OmegaRuntime({ providers, tools });
 }
 
