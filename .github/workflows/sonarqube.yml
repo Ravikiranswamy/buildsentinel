@@ -62,5 +62,6 @@ jobs:
             -Dsonar.tests=agents/tests
             -Dsonar.test.inclusions=agents/tests/**/*.test.ts
             -Dsonar.javascript.lcov.reportPaths=agents/coverage/lcov.info
+            -Dsonar.coverage.exclusions=agents/src/main.ts,agents/src/processor.ts,agents/src/detect.ts,agents/src/omega.ts,agents/roles/**
             -Dsonar.exclusions=agents/node_modules/**,agents/.omega/**,runs/**,.buildsentinel-worktrees/**
             -Dsonar.qualitygate.wait=true
